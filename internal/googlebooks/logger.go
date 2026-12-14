@@ -55,6 +55,11 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	resp, err := t.underlying.RoundTrip(req)
 	duration := time.Since(start)
 
+	// gosec G706 flags the request's method and URL in these log messages as
+	// log injection. Not reachable here: the request is this client's own
+	// outbound call, built by http.NewRequestWithContext, whose url.Parse rejects
+	// control characters (so no CR/LF can forge a log line), and whose method is
+	// a constant.
 	if err != nil {
 		msg := fmt.Sprintf(failureFormat, req.Method, req.URL.String(), duration)
 		// A cancelled or timed-out round trip is expected, not a fault: the
@@ -63,18 +68,16 @@ func (t *loggingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		// the logs with spurious noise. Genuine transport failures log at Warn: a
 		// missed online lookup is best-effort and must not count as an error.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			t.log.Debug(msg, "error", err)
+			t.log.Debug(msg, "error", err) //nolint:gosec // G706: see above
 		} else {
-			t.log.Warn(msg, "error", err)
+			t.log.Warn(msg, "error", err) //nolint:gosec // G706: see above
 		}
 
 		return nil, fmt.Errorf("google books failed: %w", err)
 	}
 
-	t.log.Debug(fmt.Sprintf(
-		successFormat,
-		req.Method, req.URL.String(), resp.StatusCode, duration,
-	))
+	msg := fmt.Sprintf(successFormat, req.Method, req.URL.String(), resp.StatusCode, duration)
+	t.log.Debug(msg) //nolint:gosec // G706: see above
 
 	return resp, nil
 }
