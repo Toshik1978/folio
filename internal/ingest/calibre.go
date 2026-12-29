@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,14 +103,9 @@ func (c *CalibreParser) Sync(
 	covers CoverStore,
 	r Reporter,
 ) (Result, error) {
-	metaPath := filepath.Join(library.Path, "metadata.db")
-	// Open read-only without touching the external library. NB: use a plain
-	// path with a query string, not a "file:" URI — modernc.org/sqlite
-	// mis-reads "file:" URIs (returns an empty schema) once the process has
-	// opened other SQLite databases.
-	cdb, err := sql.Open("sqlite", metaPath+"?mode=ro")
+	cdb, err := openCalibreDB(library.Path)
 	if err != nil {
-		return Result{}, fmt.Errorf("open calibre db: %w", err)
+		return Result{}, err
 	}
 	defer func() { _ = cdb.Close() }()
 
@@ -133,6 +129,23 @@ func (c *CalibreParser) Sync(
 	return runReconcile(ctx, db, covers, library, r, c.log, c.reader, func(ctx context.Context, rc *reconciler) error {
 		return reconcileCalibreRows(ctx, rc, rows, library.Path, library.ID, links)
 	})
+}
+
+// openCalibreDB opens the library's metadata.db read-only: writes are refused
+// and a missing file is an error rather than created. mode=ro needs an escaped
+// "file:" URI, because modernc.org/sqlite drops the query of a plain path.
+func openCalibreDB(libraryPath string) (*sql.DB, error) {
+	metaPath, err := filepath.Abs(filepath.Join(libraryPath, "metadata.db"))
+	if err != nil {
+		return nil, fmt.Errorf("resolve calibre db path: %w", err)
+	}
+	dsn := url.URL{Scheme: "file", Path: metaPath, RawQuery: "mode=ro"}
+	cdb, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, fmt.Errorf("open calibre db: %w", err)
+	}
+
+	return cdb, nil
 }
 
 func reconcileCalibreRows(

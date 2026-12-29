@@ -76,8 +76,8 @@ func (s *calibreSuite) buildCalibreDB(libDir string) {
 	s.Require().NoError(os.WriteFile(filepath.Join(coverDir, "cover.jpg"), s.coverFixture(), 0o600))
 }
 
-// openCalibreDB builds a fixture metadata.db and returns an open read connection.
-func (s *calibreSuite) openCalibreDB() *sql.DB {
+// openFixtureDB builds a fixture metadata.db and returns an open read connection.
+func (s *calibreSuite) openFixtureDB() *sql.DB {
 	libDir := s.T().TempDir()
 	s.buildCalibreDB(libDir)
 	cdb, err := sql.Open("sqlite", filepath.Join(libDir, "metadata.db"))
@@ -87,8 +87,47 @@ func (s *calibreSuite) openCalibreDB() *sql.DB {
 	return cdb
 }
 
+// TestOpenCalibreDBIsReadOnly guards the read-only sources rule: the connection
+// must refuse writes, and must do so for a library folder whose name holds
+// characters that are special in a URI.
+func (s *calibreSuite) TestOpenCalibreDBIsReadOnly() {
+	ctx := context.Background()
+	libDir := filepath.Join(s.T().TempDir(), "Книги a?b#c%41 d")
+	s.Require().NoError(os.Mkdir(libDir, 0o755))
+	// Built elsewhere and moved in: the fixture's plain DSN cannot hold a '?'.
+	buildDir := s.T().TempDir()
+	s.buildCalibreDB(buildDir)
+	s.Require().NoError(os.Rename(filepath.Join(buildDir, "metadata.db"), filepath.Join(libDir, "metadata.db")))
+
+	cdb, err := openCalibreDB(libDir)
+	s.Require().NoError(err)
+	defer func() { _ = cdb.Close() }()
+
+	n, err := calibreBookCount(ctx, cdb)
+	s.Require().NoError(err)
+	s.Equal(2, n, "the library is readable while folio's own database is open")
+
+	_, err = cdb.ExecContext(ctx, `UPDATE books SET title = 'changed'`)
+	s.Require().ErrorContains(err, "readonly")
+}
+
+// TestSyncDoesNotCreateMissingDB guards that syncing a folder without a
+// metadata.db fails and leaves the folder untouched.
+func (s *calibreSuite) TestSyncDoesNotCreateMissingDB() {
+	libDir := s.T().TempDir()
+	src := s.insertLibrary("calibre", libDir)
+
+	parser := CalibreParser{log: s.log, reader: newTestDispatcher()}
+	_, err := parser.Sync(context.Background(), src, s.db, s.store, nopReporter{})
+	s.Require().Error(err)
+
+	entries, err := os.ReadDir(libDir)
+	s.Require().NoError(err)
+	s.Empty(entries, "sync must not write to the library folder")
+}
+
 func (s *calibreSuite) TestLoadCalibreRatings() {
-	got, err := loadCalibreRatings(context.Background(), s.openCalibreDB())
+	got, err := loadCalibreRatings(context.Background(), s.openFixtureDB())
 	s.Require().NoError(err)
 	s.Equal(4, got[1], "calibre 8 → 4 stars")
 	_, ok := got[2]
@@ -96,7 +135,7 @@ func (s *calibreSuite) TestLoadCalibreRatings() {
 }
 
 func (s *calibreSuite) TestLoadCalibrePages() {
-	got, err := loadCalibrePages(context.Background(), s.openCalibreDB())
+	got, err := loadCalibrePages(context.Background(), s.openFixtureDB())
 	s.Require().NoError(err)
 	s.Equal(350, got[1])
 }
