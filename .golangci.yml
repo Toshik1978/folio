@@ -124,6 +124,10 @@ linters:
         - opinionated
     gocyclo:
       min-complexity: 10
+    gomoddirectives:
+      # The one allowed pin; go.mod says why.
+      replace-allow-list:
+        - modernc.org/libc
     govet:
       disable:
         - fieldalignment

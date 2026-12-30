@@ -57,3 +57,8 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.0 // indirect
 )
+
+// modernc.org/sqlite is validated only with the libc version in its own go.mod,
+// and other modules raise it. Keep this equal to the version required by the
+// modernc.org/sqlite release above.
+replace modernc.org/libc => modernc.org/libc v1.80.1
