@@ -9,6 +9,51 @@ Versions follow [semver](https://semver.org). Commits follow
 
 ---
 
+## v1.8.3 — 2026-12-30
+
+A maintenance release about **how Folio reads your books**. The code that reads
+EPUB, FB2, MOBI, AZW3 and PDF files and Calibre libraries now lives in its own
+library, [ebook](https://github.com/Toshik1978/ebook), which other programs can
+use too. Existing catalogs carry over unchanged, and there is nothing to
+configure or re-import.
+
+The move also fixed a few things along the way, most importantly how Folio opens
+a Calibre library.
+
+### Notable fixes
+
+- **Calibre's database is now opened strictly read-only.** Folio only ever read
+  from `metadata.db`, but because of a mistake in how it was opened, the
+  connection could have written to it. If the file was missing, a sync left an
+  empty one in its place. Now a missing database is reported as an error and
+  nothing is created.
+- **FB2 files with an unclosed header are readable.** A file missing its
+  `</description>` tag was listed as unreadable. Folio now reads its title,
+  author and other details. Books already listed as unreadable are tried again
+  by the next Deep Index, or when you open them.
+- **FB2 books in several series get the right number.** When a file names more
+  than one series, Folio uses the first one that has a number, and takes the name
+  and number from the same entry. This affects folder libraries; Calibre and INPX
+  libraries take the series from their own index.
+- **More PDFs have a cover.** Folio finds a cover image in some PDFs where it
+  found none before.
+
+### Bug Fixes
+
+- [1542330](https://github.com/Toshik1978/folio/commit/1542330ff5ef38f50544d5f0480fd056504c3f93) fix(ingest): open Calibre's metadata.db read-only
+
+### Others
+
+- [4fe42cb](https://github.com/Toshik1978/folio/commit/4fe42cbade34b0bd2b7950dd57536de783be5ec8) ci(dependabot): apply house defaults
+- [695118e](https://github.com/Toshik1978/folio/commit/695118ea5cae68df9a7e7cc3986179be5abeb434) ci(dependabot): apply house defaults
+- [feaa707](https://github.com/Toshik1978/folio/commit/feaa70760b31a7947aca705c2f0a4af63cf927e6) ci: add pre-commit file guards, actionlint, hadolint and gitleaks
+- [be8c5a6](https://github.com/Toshik1978/folio/commit/be8c5a6a52fe99e6f180394499ec9fa0f478abe2) ci: scan history for secrets with gitleaks
+- [157cd40](https://github.com/Toshik1978/folio/commit/157cd400d3e84e2a8578508cd9ec87a4aa26aaed) build(docker): tag the distroless runtime image as nonroot
+- [d91fa85](https://github.com/Toshik1978/folio/commit/d91fa85da91bcd34944db6d718355ae4b358fa50) ci: check commit messages in CI
+- [530e338](https://github.com/Toshik1978/folio/commit/530e3386fa748ee5ff1cfe42801a846dc1a2a4d1) refactor(ebook): read books through the ebook library
+
+---
+
 ## v1.8.2 — 2026-11-10
 
 A performance fix release. Clicking an author on a large catalog could take
