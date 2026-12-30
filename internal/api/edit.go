@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 
+	dbf "github.com/Toshik1978/folio/internal/db"
 	"github.com/Toshik1978/folio/internal/db/dbq"
 	"github.com/Toshik1978/folio/internal/ebook"
 	"github.com/Toshik1978/folio/internal/ingest"
@@ -27,24 +29,47 @@ const manualCoverPrio int64 = 1000
 // huge body cannot exhaust memory on the low-spec target hosts.
 const maxCoverBytes int64 = 10 << 20 // 10 MiB
 
-// editRequest is the PUT /api/books/{id} body. Empty fields are left unchanged
-// (overwrite semantics fill only non-empty values); empty author/genre lists do
-// not clear existing links. Title is required.
+// editRequest is the PUT /api/books/{id} body. An omitted field is left unchanged;
+// one sent empty (null, "" or []) removes the stored value. Three fields cannot be
+// removed: Title is required, an empty Authors list is refused when the book has
+// authors, and a blank Language keeps the current one.
 type editRequest struct {
-	Title        string   `json:"title"`
-	Authors      []string `json:"authors"`
-	Genres       []string `json:"genres"`
-	Series       string   `json:"series"`
-	SeriesNumber float64  `json:"series_number"`
-	Year         int      `json:"year"`
-	Publisher    string   `json:"publisher"`
-	Language     string   `json:"language"`
-	Annotation   string   `json:"annotation"`
+	Title        string              `json:"title"`
+	Authors      *[]string           `json:"authors"`
+	Genres       clearable[[]string] `json:"genres"`
+	Series       clearable[string]   `json:"series"`
+	SeriesNumber clearable[float64]  `json:"series_number"`
+	Year         clearable[int]      `json:"year"`
+	Publisher    clearable[string]   `json:"publisher"`
+	Language     string              `json:"language"`
+	Annotation   clearable[string]   `json:"annotation"`
 	// Identifiers is the full desired set, used as an authoritative replacement
 	// (add/change/delete in one save). A nil pointer means the field was omitted
 	// and identifiers are left untouched; a non-nil (even empty) slice replaces
 	// them — so an older client that never sends the field cannot wipe them.
 	Identifiers *[]identifierInput `json:"identifiers"`
+}
+
+// clearable is a JSON field that tells an omitted value (Set is false) from an
+// explicit null (Set is true, Valid is false).
+type clearable[T any] struct {
+	Value T
+	Set   bool
+	Valid bool
+}
+
+// UnmarshalJSON records that the field was sent, and whether it held a value.
+func (c *clearable[T]) UnmarshalJSON(data []byte) error {
+	c.Set = true
+	if string(data) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(data, &c.Value); err != nil {
+		return fmt.Errorf("decode field: %w", err)
+	}
+	c.Valid = true
+
+	return nil
 }
 
 // identifierInput is one (type, value) pair from the edit form.
@@ -227,13 +252,8 @@ func (h *BooksHandler) updateBook(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, http.StatusBadRequest, "invalid book id")
 		return
 	}
-	var req editRequest
-	if err := decodeJSON(w, r, &req); err != nil {
-		h.writeError(w, http.StatusBadRequest, "invalid body")
-		return
-	}
-	if strings.TrimSpace(req.Title) == "" {
-		h.writeError(w, http.StatusBadRequest, "title is required")
+	req, ok := h.parseEdit(w, r)
+	if !ok {
 		return
 	}
 	if !h.claimLazy(id) {
@@ -246,23 +266,27 @@ func (h *BooksHandler) updateBook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	authors, ok := h.editedAuthors(r.Context(), w, id, req.Authors)
+	if !ok {
+		return
+	}
 	meta := ebook.Metadata{
 		Title:        strings.TrimSpace(req.Title),
-		Authors:      req.Authors,
-		Genres:       req.Genres,
-		Series:       req.Series,
-		SeriesNumber: req.SeriesNumber,
-		Year:         req.Year,
-		Publisher:    req.Publisher,
+		Authors:      authors,
+		Genres:       req.Genres.Value,
+		Series:       req.Series.Value,
+		SeriesNumber: req.SeriesNumber.Value,
+		Year:         req.Year.Value,
+		Publisher:    req.Publisher.Value,
 		Language:     strings.TrimSpace(req.Language),
-		Annotation:   req.Annotation,
+		Annotation:   req.Annotation.Value,
 	}
 	// Apply the scalar edit and the identifier reconcile in ONE transaction so a
 	// failure can never leave the book's fields updated but its identifiers stale.
 	// Identifiers are reconciled here rather than inside the shared applyEnrichment
 	// engine because the manual edit is the only authoritative-replacement path (it
 	// may delete), whereas the engine — also used by Fix Match — only ever upserts.
-	book, err := h.saveManualEdit(r.Context(), book, meta, req.Identifiers)
+	book, err := h.saveManualEdit(r.Context(), book, meta, req)
 	if err != nil {
 		if h.handleGuardErr(w, err) {
 			return
@@ -281,8 +305,56 @@ func (h *BooksHandler) updateBook(w http.ResponseWriter, r *http.Request) {
 	h.writeJSON(w, http.StatusOK, view)
 }
 
-// saveManualEdit applies a manual metadata edit — the scalar fields and, when
-// identifiers is non-nil, the full identifier replacement — in ONE transaction,
+// parseEdit decodes an edit body and checks its title, writing a 400 and
+// returning ok=false when either is invalid.
+func (h *BooksHandler) parseEdit(w http.ResponseWriter, r *http.Request) (editRequest, bool) {
+	var req editRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		h.writeError(w, http.StatusBadRequest, "invalid body")
+		return editRequest{}, false
+	}
+	if strings.TrimSpace(req.Title) == "" {
+		h.writeError(w, http.StatusBadRequest, "title is required")
+		return editRequest{}, false
+	}
+
+	return req, true
+}
+
+// editedAuthors returns the non-blank authors of an edit (nil leaves the book's
+// authors unchanged). It writes a 400 and returns ok=false when the edit would
+// remove every author of a book that has some.
+func (h *BooksHandler) editedAuthors(
+	ctx context.Context, w http.ResponseWriter, bookID int64, sent *[]string,
+) ([]string, bool) {
+	if sent == nil {
+		return nil, true
+	}
+	var authors []string
+	for _, name := range *sent {
+		if name = strings.TrimSpace(name); name != "" {
+			authors = append(authors, name)
+		}
+	}
+	if len(authors) > 0 {
+		return authors, true
+	}
+	current, err := h.q.ListAuthorsForBook(ctx, bookID)
+	if err != nil {
+		h.log.Error("list authors", slog.Int64("book", bookID), slog.Any("error", err))
+		h.writeError(w, http.StatusInternalServerError, "failed to load book")
+		return nil, false
+	}
+	if len(current) > 0 {
+		h.writeError(w, http.StatusBadRequest, "at least one author is required")
+		return nil, false
+	}
+
+	return nil, true
+}
+
+// saveManualEdit applies a manual metadata edit — the scalar fields, the
+// fields the user removed and, when req.Identifiers is non-nil, the full identifier replacement — in ONE transaction,
 // so the edit commits or rolls back atomically and a failure can never leave the
 // book's fields updated but its identifiers stale. Identifiers are reconciled
 // here rather than inside the shared applyEnrichment engine because the manual
@@ -293,7 +365,7 @@ func (h *BooksHandler) saveManualEdit(
 	ctx context.Context,
 	book dbq.Book,
 	meta ebook.Metadata,
-	identifiers *[]identifierInput,
+	req editRequest,
 ) (dbq.Book, error) {
 	b := book
 	changed := false
@@ -308,9 +380,13 @@ func (h *BooksHandler) saveManualEdit(
 		if aErr != nil {
 			return aErr
 		}
-		changed = c
-		if identifiers != nil {
-			if iErr := reconcileIdentifiersTx(ctx, q, b.ID, *identifiers); iErr != nil {
+		removed, rErr := applyRemovalsTx(ctx, q, tx, &b, req)
+		if rErr != nil {
+			return rErr
+		}
+		changed = c || removed
+		if req.Identifiers != nil {
+			if iErr := reconcileIdentifiersTx(ctx, q, b.ID, *req.Identifiers); iErr != nil {
 				return iErr
 			}
 		}
@@ -424,4 +500,65 @@ func reconcileIdentifiersTx(ctx context.Context, q *dbq.Queries, bookID int64, i
 	}
 
 	return nil
+}
+
+// applyRemovalsTx stores what the shared applyEnrichment engine cannot express,
+// because to it an empty value means "nothing to apply": the fields the user
+// removed, and series number 0. It returns whether anything changed.
+func applyRemovalsTx(
+	ctx context.Context, q *dbq.Queries, x dbq.DBTX, b *dbq.Book, req editRequest,
+) (bool, error) {
+	next := withoutRemoved(*b, req)
+	changed := next != *b
+	if changed {
+		err := q.UpdateBookOptionalFields(ctx, dbq.UpdateBookOptionalFieldsParams{
+			SeriesID: next.SeriesID, SeriesNumber: next.SeriesNumber, Annotation: next.Annotation,
+			Publisher: next.Publisher, PublisherFold: dbf.FoldNull(next.Publisher), Year: next.Year, ID: b.ID,
+		})
+		if err != nil {
+			return false, fmt.Errorf("remove fields: %w", err)
+		}
+		if err := dbf.RefreshBookFTS(ctx, x, b.ID); err != nil {
+			return false, fmt.Errorf("edit fts: %w", err)
+		}
+		*b = next
+	}
+	if req.Genres.Set && len(req.Genres.Value) == 0 {
+		if err := q.DeleteBookGenres(ctx, b.ID); err != nil {
+			return false, fmt.Errorf("remove genres: %w", err)
+		}
+		changed = true
+	}
+
+	return changed, nil
+}
+
+// withoutRemoved returns b without the scalar fields that req sent empty.
+func withoutRemoved(b dbq.Book, req editRequest) dbq.Book {
+	next := b
+	if removed(req.Series) {
+		next.SeriesID = sql.NullInt64{}
+		next.SeriesNumber = sql.NullFloat64{}
+	}
+	if req.SeriesNumber.Set && next.SeriesID.Valid {
+		next.SeriesNumber = sql.NullFloat64{Float64: req.SeriesNumber.Value, Valid: req.SeriesNumber.Valid}
+	}
+	if req.Year.Set && req.Year.Value == 0 {
+		next.Year = sql.NullInt64{}
+	}
+	if removed(req.Publisher) {
+		next.Publisher = sql.NullString{}
+	}
+	if removed(req.Annotation) && b.Annotation.Valid {
+		// Empty text, not NULL: NULL means "none found yet", and opening the book
+		// or a Deep Index would read the annotation from the file again.
+		next.Annotation.String = ""
+	}
+
+	return next
+}
+
+// removed reports whether a text field was sent, but blank.
+func removed(f clearable[string]) bool {
+	return f.Set && strings.TrimSpace(f.Value) == ""
 }

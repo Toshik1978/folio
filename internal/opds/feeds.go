@@ -235,7 +235,7 @@ func (h *Handler) bookEntry(b dbq.Book, rel entryRelations) entry {
 	if b.Year.Valid {
 		e.Issued = strconv.FormatInt(b.Year.Int64, 10)
 	}
-	if b.Annotation.Valid {
+	if b.Annotation.String != "" {
 		e.Content = &content{Type: "html", Value: h.annotationPolicy.Sanitize(b.Annotation.String)}
 	}
 	for _, name := range rel.authors[b.ID] {

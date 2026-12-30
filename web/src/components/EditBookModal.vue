@@ -20,7 +20,20 @@ useModalFocus(
   () => emit('close'),
 );
 
-const form = reactive<BookMetadataUpdate>({ title: '', authors: [], genres: [] });
+// A number input yields '' once it is cleared.
+type NumberField = number | '';
+type EditForm = Omit<BookMetadataUpdate, 'series_number' | 'year'> & {
+  series_number: NumberField;
+  year: NumberField;
+};
+
+const form = reactive<EditForm>({
+  title: '',
+  authors: [],
+  genres: [],
+  series_number: '',
+  year: '',
+});
 const authorsText = ref('');
 const tags = ref<string[]>([]);
 const identifiers = ref<IdentifierInput[]>([]);
@@ -38,8 +51,8 @@ watch(
     if (!open) return;
     form.title = props.book.title;
     form.series = props.book.series ?? '';
-    form.series_number = props.book.series_index ?? undefined;
-    form.year = props.book.year ?? undefined;
+    form.series_number = props.book.series_index ?? '';
+    form.year = props.book.year ?? '';
     form.publisher = props.book.publisher ?? '';
     form.language = props.book.language ?? 'und';
     form.annotation = props.book.annotation ?? '';
@@ -61,13 +74,21 @@ async function save(): Promise<void> {
     toast.error('Title is required');
     return;
   }
+  const authors = authorsText.value
+    .split('\n')
+    .map((a) => a.trim())
+    .filter(Boolean);
+  if (authors.length === 0 && props.book.authors.length > 0) {
+    toast.error('At least one author is required');
+    return;
+  }
   const payload: BookMetadataUpdate = {
     ...form,
     title: form.title.trim(),
-    authors: authorsText.value
-      .split('\n')
-      .map((a) => a.trim())
-      .filter(Boolean),
+    // null removes the stored value
+    series_number: form.series_number === '' ? null : form.series_number,
+    year: form.year === '' ? null : form.year,
+    authors,
     genres: tags.value.map((t) => t.trim()).filter(Boolean),
     identifiers: identifiers.value
       .map((id) => ({ type: id.type.trim(), value: id.value.trim() }))

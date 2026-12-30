@@ -201,15 +201,16 @@ export interface FacetsResponse {
   languages: string[];
 }
 
-// BookMetadataUpdate is the PUT /books/:id body. Empty/absent fields are left
-// unchanged by the backend; empty author/genre lists do not clear links.
+// BookMetadataUpdate is the PUT /books/:id body. An absent field is left
+// unchanged; an empty one (null, '' or []) removes the stored value. The title is
+// required, and a book that has authors must keep at least one.
 export interface BookMetadataUpdate {
   title: string;
   authors: string[];
   genres: string[];
   series?: string;
-  series_number?: number;
-  year?: number;
+  series_number?: number | null;
+  year?: number | null;
   publisher?: string;
   language?: string;
   annotation?: string;

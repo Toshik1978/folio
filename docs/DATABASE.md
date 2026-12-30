@@ -137,8 +137,8 @@ CREATE TABLE books (
                                   -- imported batch floats above the existing catalog, with
                                   -- added_at/id as tiebreakers (see Sort model below).
     manually_matched INTEGER NOT NULL DEFAULT 0, -- 1 once the user corrected this
-                                  -- book via Fix Match; sync then gap-fills but never
-                                  -- overwrites (manual data outranks any source edition)
+                                  -- book (edit or Fix Match); sync then leaves its
+                                  -- metadata alone, only filling a missing rating
     cover_prio INTEGER NOT NULL DEFAULT 0, -- format rank of the format whose cover is
                                   -- cached on disk; 1 = extracted by the lazy flow,
                                   -- 1000 = manual, 0 = none or online enrichment.
@@ -545,12 +545,14 @@ book (old one pruned). Fully clearing a field still needs a force-rebuild
 
 #### Merge invariants
 
-- **Manual matches are user-owned.** Once the user corrects a book via Fix Match
+- **Edited books are user-owned.** Once the user edits a book
+  (`PUT /api/books/{id}`) or corrects it via Fix Match
   (`POST /api/books/{id}/match`), `books.manually_matched` is set to 1.
-  Thereafter `planMerge` short-circuits to gap-fill only: a later sync may fill
-  fields that are still empty but **never overwrites** the manual data, even when
-  a higher-priority edition or an in-place edit is seen. This is what keeps a
-  manual correction from silently reverting on the next sync.
+  Thereafter a sync leaves every field of the edit form alone, identifiers
+  included: it neither overwrites a value nor fills an empty one, because the user
+  may have removed it. Only a missing rating, which the form does not hold, is
+  still filled. A removed annotation is stored as empty text instead of `NULL`, so
+  the lazy tiers and the Deep Index do not read it from the file again.
 - **Language propagates on overwrite.** The edited-in-place / higher-priority
   overwrite path carries `language` alongside the other scalar fields, so a
   corrected language is no longer stranded.

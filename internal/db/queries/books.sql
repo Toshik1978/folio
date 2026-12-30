@@ -163,6 +163,17 @@ SET title              = ?,
     manually_matched   = 1
 WHERE id = ?;
 
+-- UpdateBookOptionalFields stores the fields the edit form can remove.
+-- name: UpdateBookOptionalFields :exec
+UPDATE books
+SET series_id      = ?,
+    series_number  = ?,
+    annotation     = ?,
+    publisher      = ?,
+    publisher_fold = ?,
+    year           = ?
+WHERE id = ?;
+
 -- UpdateBookCoverPrio records the format priority of the cover the importer
 -- just cached, so later runs can refuse to downgrade it.
 -- name: UpdateBookCoverPrio :exec

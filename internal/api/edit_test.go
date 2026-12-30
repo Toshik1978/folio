@@ -172,6 +172,94 @@ func (s *editSuite) TestUpdateBookUnknown() {
 	s.Equal(http.StatusNotFound, w.Code)
 }
 
+// TestUpdateBookRemovesEmptiedFields: a field sent empty is removed, and one that
+// is omitted keeps its value.
+func (s *editSuite) TestUpdateBookRemovesEmptiedFields() {
+	id := s.seedBook(s.seedLibrary("folder", "/lib"), bookSeed{Title: "Dune", Authors: []string{"Frank Herbert"}})
+	path := "/books/" + itoa(id)
+	w := s.do(http.MethodPut, path, map[string]any{
+		"title": "Dune", "genres": []string{"Science Fiction"}, "series": "Dune Chronicles", "series_number": 2,
+		"year": 1965, "publisher": "Ace", "annotation": "Desert planet.",
+	})
+	s.Require().Equal(http.StatusOK, w.Code)
+
+	w = s.do(http.MethodPut, path, map[string]any{"title": "Dune"})
+	s.Require().Equal(http.StatusOK, w.Code)
+	var got bookView
+	s.decode(w, &got)
+	s.Equal([]string{"Science Fiction"}, got.Tags)
+	s.NotNil(got.Series)
+	s.NotNil(got.SeriesIndex)
+	s.NotNil(got.Year)
+	s.NotNil(got.Publisher)
+	s.NotNil(got.Annotation)
+
+	// The number alone can go; the series stays.
+	w = s.do(http.MethodPut, path, map[string]any{"title": "Dune", "series": "Dune Chronicles", "series_number": nil})
+	s.Require().Equal(http.StatusOK, w.Code)
+	got = bookView{}
+	s.decode(w, &got)
+	s.NotNil(got.Series)
+	s.Nil(got.SeriesIndex)
+
+	w = s.do(http.MethodPut, path, map[string]any{
+		"title": "Dune", "genres": []string{}, "series": "", "series_number": nil,
+		"year": nil, "publisher": "", "annotation": "",
+	})
+	s.Require().Equal(http.StatusOK, w.Code)
+	got = bookView{}
+	s.decode(w, &got)
+	s.Empty(got.Tags)
+	s.Nil(got.Series)
+	s.Nil(got.SeriesIndex)
+	s.Nil(got.Year)
+	s.Nil(got.Publisher)
+	s.Nil(got.Annotation)
+
+	book, err := s.q.GetBook(s.T().Context(), id)
+	s.Require().NoError(err)
+	s.False(book.PublisherFold.Valid)
+	s.True(book.Annotation.Valid, "a removed annotation is empty text, so no file read fills it again")
+}
+
+// TestUpdateBookWithoutAnnotationStaysFillable: saving a book that has no
+// annotation yet must not stop a later file read from finding one.
+func (s *editSuite) TestUpdateBookWithoutAnnotationStaysFillable() {
+	id := s.seedBook(s.seedLibrary("folder", "/lib"), bookSeed{Title: "Dune"})
+	w := s.do(http.MethodPut, "/books/"+itoa(id), map[string]any{"title": "Dune", "annotation": ""})
+	s.Require().Equal(http.StatusOK, w.Code)
+
+	book, err := s.q.GetBook(s.T().Context(), id)
+	s.Require().NoError(err)
+	s.False(book.Annotation.Valid)
+}
+
+func (s *editSuite) TestUpdateBookRefusesToRemoveAllAuthors() {
+	lib := s.seedLibrary("folder", "/lib")
+	body := map[string]any{"title": "New", "authors": []string{" "}}
+
+	id := s.seedBook(lib, bookSeed{Title: "Dune", Authors: []string{"Frank Herbert"}})
+	s.Equal(http.StatusBadRequest, s.do(http.MethodPut, "/books/"+itoa(id), body).Code)
+
+	id = s.seedBook(lib, bookSeed{Title: "Anonymous"})
+	s.Equal(http.StatusOK, s.do(http.MethodPut, "/books/"+itoa(id), body).Code, "a book without authors stays editable")
+}
+
+// TestUpdateBookSetsSeriesNumberZero: 0 is a real position (a prequel), not an
+// empty value.
+func (s *editSuite) TestUpdateBookSetsSeriesNumberZero() {
+	id := s.seedBook(s.seedLibrary("folder", "/lib"), bookSeed{Title: "Dune", Series: "Dune Chronicles"})
+	w := s.do(http.MethodPut, "/books/"+itoa(id), map[string]any{
+		"title": "Dune", "series": "Dune Chronicles", "series_number": 0,
+	})
+	s.Require().Equal(http.StatusOK, w.Code)
+
+	var got bookView
+	s.decode(w, &got)
+	s.Require().NotNil(got.SeriesIndex)
+	s.Zero(*got.SeriesIndex)
+}
+
 // TestUpdateBookReconcilesIdentifiers verifies the manual edit is authoritative
 // over identifiers: it adds a new one, normalizes a typed ISBN, and drops one the
 // user removed (the wrong Google volume id) — the path's delete capability.

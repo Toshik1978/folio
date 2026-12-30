@@ -195,7 +195,7 @@ func (h *BooksHandler) toBookView(
 		CoverURL:     &cover,
 		ThumbnailURL: &thumb,
 	}
-	if b.Annotation.Valid {
+	if b.Annotation.String != "" {
 		clean := h.annotationPolicy.Sanitize(b.Annotation.String)
 		view.Annotation = &clean
 	}

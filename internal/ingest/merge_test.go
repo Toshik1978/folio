@@ -71,7 +71,30 @@ func (s *mergeSuite) TestEditedInPlaceOverwritesUnlessSameFormatSibling() {
 	})
 }
 
-func (s *mergeSuite) TestManualMatchOnlyGapFills() {
+// A field the user removed must not come back from the source; the rating, which
+// the edit form does not hold, still does.
+func (s *mergeSuite) TestManualBookIsNotRefilled() {
+	book := s.view("epub", "old", "")
+	book.ManuallyMatched = 1
+	rec := bookRecord{
+		Title: "T", FileFormat: "epub", Language: "en", Annotation: "Text", Publisher: "Ace", Year: 1965,
+		Series: "S", SeriesNumber: sql.NullFloat64{Float64: 1, Valid: true},
+	}
+
+	plan := planMerge(book, rec, nil, testRank)
+	s.False(plan.bookChanged)
+	s.Empty(plan.seriesName)
+	s.False(plan.upd.Annotation.Valid)
+	s.False(plan.upd.Publisher.Valid)
+	s.False(plan.upd.Year.Valid)
+
+	rec.Rating = sql.NullInt64{Int64: 4, Valid: true}
+	plan = planMerge(book, rec, nil, testRank)
+	s.True(plan.bookChanged)
+	s.EqualValues(4, plan.upd.Rating.Int64)
+}
+
+func (s *mergeSuite) TestManualMatchNeverOverwritten() {
 	book := s.view("pdf", "old", "")
 	book.ManuallyMatched = 1
 	rec := bookRecord{Title: "Source", FileFormat: "epub"} // would overwrite if not locked

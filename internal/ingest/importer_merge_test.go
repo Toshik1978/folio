@@ -45,7 +45,8 @@ func (s *importerSuite) TestLanguageEditPropagates() {
 	s.Equal("ru", book.Language)
 }
 
-// H1: a manually matched book is never overwritten by sync, only gap-filled.
+// H1: a manually matched book is never changed by sync, and an
+// identifier the user removed does not come back.
 func (s *importerSuite) TestManualMatchSurvivesSync() {
 	ctx := context.Background()
 	lib := s.insertLibrary("folder", "/lib")
@@ -64,6 +65,7 @@ func (s *importerSuite) TestManualMatchSurvivesSync() {
 	}))
 
 	r.Title = "Source Title" // source still carries the old title
+	r.Identifiers = []identifier{{Type: "isbn", Value: "9780306406157"}}
 	_, err = im.add(ctx, r, 1, true)
 	s.Require().NoError(err)
 	s.Require().NoError(im.commit())
@@ -71,6 +73,9 @@ func (s *importerSuite) TestManualMatchSurvivesSync() {
 	book, err := q.GetBook(ctx, id)
 	s.Require().NoError(err)
 	s.Equal("User Title", book.Title, "sync must not revert a Fix Match")
+	ids, err := q.ListIdentifiersForBook(ctx, id)
+	s.Require().NoError(err)
+	s.Empty(ids, "sync must not bring back a removed identifier")
 }
 
 // M8: two same-format files must not ping-pong ownership every run.

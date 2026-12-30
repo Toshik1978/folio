@@ -21,7 +21,7 @@
 | `GET` | `/api/books/{id}/cover/search` | Cover search: multi-source cover candidates for `?q=<query>` | JSON array of `CoverCandidate` objects |
 | `GET` | `/api/books/{id}/match` | Fix Match: Google Books candidates for `?q=<query>` | JSON array of candidates |
 | `POST` | `/api/books/{id}/match` | Apply a chosen candidate (`{"source":"…","volume_id":"…"}`), overwriting the book's metadata | JSON updated book object |
-| `PUT` | `/api/books/{id}` | Update book fields (title, authors, annotation, etc.) | JSON updated book object |
+| `PUT` | `/api/books/{id}` | Update book fields (title, authors, annotation, etc.). An omitted field stays unchanged; an empty one (`null`, `""`, `[]`) is removed. `title` is required, a book that has authors must keep one, and a blank `language` keeps the current one | JSON updated book object |
 | `PUT` | `/api/books/{id}/cover` | Upload a new cover image (binary body) | JSON updated book object |
 | `POST` | `/api/books/{id}/cover` | Set cover from URL (`{"url":"…"}`) — server downloads the image | JSON updated book object |
 | `GET` | `/api/genres` | Canonical genre taxonomy list (for the edit autocomplete) | JSON array of genre name strings |

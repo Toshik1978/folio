@@ -105,9 +105,11 @@ func planMerge(book bookView, rec bookRecord, files []dbq.BookFile, rank func(fo
 		},
 	}
 
-	// A manually matched book (Fix Match) is owned by the user: gap-fill only.
+	// A book the user edited or matched is theirs: a field they removed must not
+	// come back, so nothing the edit form holds is filled. The rating is not in
+	// the form and still follows the source.
 	if book.ManuallyMatched != 0 {
-		planGapFill(book, rec, &plan)
+		plan.bookChanged = gapFillRating(book, rec, &plan.upd)
 		return plan
 	}
 
@@ -253,6 +255,9 @@ func applyPlan(
 			return err
 		}
 	}
+	if book.ManuallyMatched != 0 {
+		return nil // the user may have removed an identifier
+	}
 	// Owner/overwrite records may refresh identifier values; gap-fill records must
 	// never replace one (a MOBI sibling's ISBN-10 must not clobber the EPUB's ISBN-13).
 	return linkIdentifiers(ctx, q, book.ID, rec.Identifiers, plan.relations)
@@ -343,12 +348,21 @@ func gapFillScalarFields(book bookView, rec bookRecord, upd *dbq.UpdateBookParam
 		upd.Year = nullInt(rec.Year)
 		changed = true
 	}
-	if !book.Rating.Valid && rec.Rating.Valid {
-		upd.Rating = rec.Rating
+	if gapFillRating(book, rec, upd) {
 		changed = true
 	}
 
 	return changed
+}
+
+// gapFillRating fills the rating on upd only where the book has none.
+func gapFillRating(book bookView, rec bookRecord, upd *dbq.UpdateBookParams) bool {
+	if book.Rating.Valid || !rec.Rating.Valid {
+		return false
+	}
+	upd.Rating = rec.Rating
+
+	return true
 }
 
 // relinkAuthors replaces the book's author links with rec's authors and mirrors

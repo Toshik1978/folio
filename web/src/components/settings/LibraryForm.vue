@@ -89,7 +89,8 @@ const form = reactive({
   name: '',
   type: 'calibre' as Library['type'],
   path: '',
-  interval: DEFAULT_INTERVAL,
+  // A number input yields '' once it is cleared; onSave falls back to the default.
+  interval: DEFAULT_INTERVAL as number | '',
 });
 
 // reset returns the form to add-mode defaults. Exposed so the page can clear it

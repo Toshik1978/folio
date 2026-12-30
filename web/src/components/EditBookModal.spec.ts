@@ -52,7 +52,8 @@ describe('EditBookModal', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('saves edited title via updateBookMetadata and emits applied', async () => {
-    const wrapper = mountModal({ book, open: true });
+    const wrapper = mountModal({ book, open: false });
+    await wrapper.setProps({ open: true });
     await flushPromises();
 
     await wrapper.find('[data-testid="edit-title"]').setValue('Dune');
@@ -72,6 +73,50 @@ describe('EditBookModal', () => {
     await flushPromises();
 
     expect(updateBookMetadata).not.toHaveBeenCalled();
+  });
+
+  it('sends null for a cleared year and series number', async () => {
+    const dated = { ...book, series: 'Dune Chronicles', series_index: 2, year: 1965 };
+    const wrapper = mountModal({ book: dated, open: false });
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+
+    await wrapper.find('#edit-year').setValue('');
+    await wrapper.find('#edit-series-number').setValue('');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(updateBookMetadata).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ year: null, series_number: null }),
+    );
+  });
+
+  it('blocks save when every author of the book is removed', async () => {
+    const wrapper = mountModal({ book, open: false });
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+
+    await wrapper.find('#edit-authors').setValue(' ');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(updateBookMetadata).not.toHaveBeenCalled();
+  });
+
+  it('sends the year and series number unchanged, 0 included', async () => {
+    const dated = { ...book, series: 'Dune Chronicles', series_index: 0, year: 1965 };
+    const wrapper = mountModal({ book: dated, open: false });
+    await wrapper.setProps({ open: true });
+    await flushPromises();
+
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(updateBookMetadata).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ year: 1965, series_number: 0 }),
+    );
   });
 
   describe('Escape key — dropdown vs modal', () => {

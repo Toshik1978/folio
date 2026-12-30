@@ -1350,3 +1350,38 @@ func (q *Queries) UpdateBookMatch(ctx context.Context, arg UpdateBookMatchParams
 	)
 	return err
 }
+
+const updateBookOptionalFields = `-- name: UpdateBookOptionalFields :exec
+UPDATE books
+SET series_id      = ?,
+    series_number  = ?,
+    annotation     = ?,
+    publisher      = ?,
+    publisher_fold = ?,
+    year           = ?
+WHERE id = ?
+`
+
+type UpdateBookOptionalFieldsParams struct {
+	SeriesID      sql.NullInt64
+	SeriesNumber  sql.NullFloat64
+	Annotation    sql.NullString
+	Publisher     sql.NullString
+	PublisherFold sql.NullString
+	Year          sql.NullInt64
+	ID            int64
+}
+
+// UpdateBookOptionalFields stores the fields the edit form can remove.
+func (q *Queries) UpdateBookOptionalFields(ctx context.Context, arg UpdateBookOptionalFieldsParams) error {
+	_, err := q.db.ExecContext(ctx, updateBookOptionalFields,
+		arg.SeriesID,
+		arg.SeriesNumber,
+		arg.Annotation,
+		arg.Publisher,
+		arg.PublisherFold,
+		arg.Year,
+		arg.ID,
+	)
+	return err
+}
