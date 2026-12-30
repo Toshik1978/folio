@@ -18,10 +18,19 @@ use too. Existing catalogs carry over unchanged, and there is nothing to
 configure or re-import.
 
 The move also fixed a few things along the way, most importantly how Folio opens
-a Calibre library.
+a Calibre library. Separately, you can now remove a wrong value when you edit a
+book.
 
 ### Notable fixes
 
+- **Clearing a field in the edit form removes it.** Emptying the year or series
+  number made the whole save fail with "invalid body", and emptying the series,
+  publisher, annotation or tags was silently ignored. Now the value is removed. A
+  book that has authors must keep at least one. A series number of 0 is saved too.
+- **A sync leaves books you edited alone.** It never replaced your values, but it
+  did fill empty fields from the book file, which would bring back what you
+  removed. Now it only adds a missing rating. This also applies to books you
+  corrected with Fix Match.
 - **Calibre's database is now opened strictly read-only.** Folio only ever read
   from `metadata.db`, but because of a mistake in how it was opened, the
   connection could have written to it. If the file was missing, a sync left an
@@ -41,6 +50,7 @@ a Calibre library.
 ### Bug Fixes
 
 - [1542330](https://github.com/Toshik1978/folio/commit/1542330ff5ef38f50544d5f0480fd056504c3f93) fix(ingest): open Calibre's metadata.db read-only
+- [2cd38c2](https://github.com/Toshik1978/folio/commit/2cd38c2d86c4e0258cd5b8a79c6c31c572dd1418) fix(books): let the edit form remove a field
 
 ### Others
 
@@ -51,6 +61,7 @@ a Calibre library.
 - [157cd40](https://github.com/Toshik1978/folio/commit/157cd400d3e84e2a8578508cd9ec87a4aa26aaed) build(docker): tag the distroless runtime image as nonroot
 - [d91fa85](https://github.com/Toshik1978/folio/commit/d91fa85da91bcd34944db6d718355ae4b358fa50) ci: check commit messages in CI
 - [530e338](https://github.com/Toshik1978/folio/commit/530e3386fa748ee5ff1cfe42801a846dc1a2a4d1) refactor(ebook): read books through the ebook library
+- [d4f5c69](https://github.com/Toshik1978/folio/commit/d4f5c696342eacbb3abd6991694c0879391e3e6c) ci(dependabot): update the reason for staying on typescript 6
 
 ---
 
