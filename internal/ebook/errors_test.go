@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+
+	"github.com/Toshik1978/ebook"
+	"github.com/stretchr/testify/suite"
 )
 
 type errorsSuite struct {
-	baseSuite
+	suite.Suite
 }
 
 func (s *errorsSuite) TestReasonOf() {
@@ -26,6 +29,7 @@ func (s *errorsSuite) TestReasonOf() {
 		{"deadline", context.DeadlineExceeded, "", false},
 		{"not exist", fs.ErrNotExist, "", false},
 		{"permission", fs.ErrPermission, "", false},
+		{"unsupported format", ebook.ErrUnsupportedFormat, "", false},
 		{"unknown", errors.New("something else"), "", false},
 		{"nil", nil, "", false},
 		{"source io beats malformed", errors.Join(ErrSourceIO, ErrMalformed), "", false},
@@ -43,8 +47,4 @@ func (s *errorsSuite) TestReasonOf() {
 			s.Equal(tc.reason, reason, "%s wrapped=%v", tc.name, wrapped)
 		}
 	}
-}
-
-func (s *errorsSuite) TestPanicErrorMessage() {
-	s.Contains((&PanicError{Value: "kaboom"}).Error(), "kaboom")
 }

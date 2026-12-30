@@ -2,15 +2,23 @@ package ebook
 
 import (
 	"context"
-	"os"
-	"slices"
-	"strings"
+	"log/slog"
+	"path/filepath"
 
 	"github.com/Toshik1978/ebook"
+	"github.com/stretchr/testify/suite"
 )
 
 type dispatchSuite struct {
-	baseSuite
+	suite.Suite
+
+	log *slog.Logger
+	d   *Dispatcher
+}
+
+func (s *dispatchSuite) SetupTest() {
+	s.log = slog.New(slog.DiscardHandler)
+	s.d = NewStandardDispatcher()
 }
 
 // failingDispatcher returns a Dispatcher whose reads fail with err.
@@ -22,113 +30,35 @@ func failingDispatcher(err error, opts ...Option) *Dispatcher {
 	return d
 }
 
-// TestRealParserPlainErrorIsMalformed proves a parser's plain (unsentinelled)
-// error — here zip.NewReader rejecting a non-zip — classifies as corrupt.
-func (s *dispatchSuite) TestRealParserPlainErrorIsMalformed() {
-	data := []byte("this is not a zip archive")
-	src := Source{Name: "broken.epub", R: strings.NewReader(string(data)), Size: int64(len(data))}
-
-	_, err := s.d.Metadata(context.Background(), s.log, src)
-	s.Require().ErrorIs(err, ErrMalformed)
-	reason, ok := ReasonOf(err)
-	s.True(ok)
-	s.Equal(ReasonCorrupt, reason)
-}
-
-func (s *dispatchSuite) TestSourceUnsupportedFormat() {
-	for _, name := range []string{"x.xyz", "something.zip", "no_ext"} {
-		s.Run(name, func() {
-			src := Source{Name: name, R: strings.NewReader(""), Size: 0}
-			_, err := s.d.Metadata(context.Background(), s.log, src)
-			s.Require().ErrorContains(err, "unsupported format")
-			s.Require().ErrorContains(err, name)
-			_, err = s.d.Cover(context.Background(), s.log, src)
-			s.Require().ErrorContains(err, "unsupported format")
-			s.Require().ErrorContains(err, name)
-		})
-	}
-}
-
-func (s *dispatchSuite) TestSourceRoutesByExtension() {
-	tests := []struct {
-		file  string
-		title string
-	}{
-		{"test.epub", "Test EPUB Book"},
-		{"test.fb2", "Test FB2 Book"},
-		{"test.fb2.zip", "Test FB2 Book"},
-		{"test.mobi", "Test MOBI Book"},
-		{"test.azw3", "Test AZW3 Book"},
-		{"test.pdf", "Test PDF Book"},
-	}
-
-	for _, tt := range tests {
-		s.Run(tt.file, func() {
-			m, err := s.d.Metadata(context.Background(), s.log, s.open(s.fixture(tt.file)))
-			s.Require().NoError(err)
-			s.Equal(tt.title, m.Title)
-
-			c, err := s.d.Cover(context.Background(), s.log, s.open(s.fixture(tt.file)))
-			s.Require().NoError(err)
-			s.NotEmpty(c)
-		})
-	}
-}
-
-func (s *dispatchSuite) TestRankAndDescribes() {
-	d := NewStandardDispatcher()
-	s.Greater(d.Rank("epub"), d.Rank("fb2"))
-	s.Greater(d.Rank("fb2"), d.Rank("mobi"))
-	s.Equal(d.Rank("mobi"), d.Rank("azw3"))
-	s.Equal(d.Rank("mobi"), d.Rank("azw"))
-	s.Greater(d.Rank("azw3"), d.Rank("pdf"))
-	s.Positive(d.Rank("pdf"))
-	s.Zero(d.Rank("xyz"))
-	s.Zero(d.Rank(""))
-
-	s.True(d.Describes("epub"))
-	s.True(d.Describes("fb2"))
-	s.True(d.Describes("azw3"))
-	s.False(d.Describes("pdf"))
-	s.False(d.Describes("xyz"))
-}
-
-func (s *dispatchSuite) TestExtensions() {
-	got := NewStandardDispatcher().Extensions()
-	s.Equal([]string{".azw", ".azw3", ".epub", ".fb2", ".fb2.zip", ".mobi", ".pdf"}, got)
-	s.True(slices.IsSorted(got))
-}
-
-func (s *dispatchSuite) TestContentType() {
-	tests := map[string]string{
-		"epub":    "application/epub+zip",
-		"fb2":     "application/x-fictionbook+xml",
-		"mobi":    "application/x-mobipocket-ebook",
-		"azw":     "application/x-mobipocket-ebook",
-		"azw3":    "application/x-mobipocket-ebook",
-		"pdf":     "application/pdf",
-		"EPUB":    "application/epub+zip",
-		"unknown": "application/octet-stream",
-		"":        "application/octet-stream",
-	}
-	for format, want := range tests {
-		s.Equal(want, ContentType(format), format)
-	}
-}
-
-// TestSourceIOFromFileIsRetryable proves a read error from an OpenFile source
-// reaches the caller as ErrSourceIO, not as malformed content.
-func (s *dispatchSuite) TestSourceIOFromFileIsRetryable() {
-	src, c, err := OpenFile(s.fixture("test.epub"))
+// TestReadsThroughTheLibrary is the one read of a real file: it proves the
+// dispatcher is wired to the library. What is read from each format is tested
+// there.
+func (s *dispatchSuite) TestReadsThroughTheLibrary() {
+	src, c, err := OpenFile(filepath.Join("testdata", "test.epub"))
 	s.Require().NoError(err)
-	f, ok := c.(*os.File)
-	s.Require().True(ok)
-	s.Require().NoError(f.Close()) // reads now fail on the closed descriptor
+	defer func() { _ = c.Close() }()
 
-	_, err = s.d.Metadata(context.Background(), s.log, src)
-	s.Require().ErrorIs(err, ErrSourceIO)
-	_, ok = ReasonOf(err)
-	s.False(ok)
+	m, err := s.d.Metadata(context.Background(), s.log, src)
+	s.Require().NoError(err)
+	s.Equal("Test EPUB Book", m.Title)
+
+	cover, err := s.d.Cover(context.Background(), s.log, src)
+	s.Require().NoError(err)
+	s.NotEmpty(cover)
+}
+
+// TestRankAndDescribes pins the exact ranks: they are stored in books.cover_prio.
+func (s *dispatchSuite) TestRankAndDescribes() {
+	ranks := map[string]int{"epub": 4, "fb2": 3, "mobi": 2, "azw": 2, "azw3": 2, "pdf": 1, "EPUB": 4, "xyz": 0, "": 0}
+	for format, want := range ranks {
+		s.Equal(want, s.d.Rank(format), format)
+	}
+
+	for _, format := range []string{"epub", "fb2", "mobi", "azw", "azw3"} {
+		s.True(s.d.Describes(format), format)
+	}
+	s.False(s.d.Describes("pdf"))
+	s.False(s.d.Describes("xyz"))
 }
 
 func (s *dispatchSuite) TestSupportedAndFormat() {

@@ -20,11 +20,8 @@ func main() {
 	}
 
 	generateEPUB(dir)
-	generateFB2(dir)
-	generateFB2Zip(dir)
 	generateMOBI(dir)
 	generateAZW3(dir)
-	generatePDF(dir)
 	generateBadCoverFB2(dir)
 	generateOddCoverFB2(dir)
 	generateBadCoverEPUB(dir)
@@ -68,48 +65,6 @@ func generateEPUB(dir string) {
 </package>`)
 
 	writeZipEntry(zw, "OEBPS/cover.png", fakePNG())
-}
-
-func generateFB2(dir string) {
-	cover := base64.StdEncoding.EncodeToString([]byte(fakePNG()))
-
-	xml := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
-<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
-  <description>
-    <title-info>
-      <book-title>Test FB2 Book</book-title>
-      <genre>sf_history</genre>
-      <genre>adventure</genre>
-      <author>
-        <first-name>Ivan</first-name>
-        <middle-name>P.</middle-name>
-        <last-name>Testov</last-name>
-      </author>
-      <annotation><p>An annotation for testing.</p></annotation>
-      <sequence name="FB2 Series"/>
-      <lang>ru</lang>
-      <coverpage><image href="#cover.png"/></coverpage>
-    </title-info>
-  </description>
-  <binary id="cover.png" content-type="image/png">%s</binary>
-</FictionBook>`, cover)
-
-	must(os.WriteFile(filepath.Join(dir, "test.fb2"), []byte(xml), 0o644))
-}
-
-func generateFB2Zip(dir string) {
-	fb2Data, err := os.ReadFile(filepath.Join(dir, "test.fb2"))
-	must(err)
-
-	path := filepath.Join(dir, "test.fb2.zip")
-	f, err := os.Create(path)
-	must(err)
-	defer f.Close()
-
-	zw := zip.NewWriter(f)
-	defer zw.Close()
-
-	writeZipEntry(zw, "test.fb2", string(fb2Data))
 }
 
 func generateMOBI(dir string) {
@@ -201,45 +156,6 @@ func uint32Bytes(v uint32) []byte {
 	b := make([]byte, 4)
 	binary.BigEndian.PutUint32(b, v)
 	return b
-}
-
-func generatePDF(dir string) {
-	var b strings.Builder
-
-	b.WriteString("%PDF-1.4\n")
-
-	obj1Start := b.Len()
-	b.WriteString("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
-
-	obj2Start := b.Len()
-	b.WriteString("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")
-
-	obj3Start := b.Len()
-	b.WriteString("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]\n  /Resources << /XObject << /Im1 5 0 R >> >>\n>>\nendobj\n")
-
-	obj4Start := b.Len()
-	b.WriteString("4 0 obj\n<< /Title (Test PDF Book) /Author (Pat Draftson) /Subject (PDF test annotation.) >>\nendobj\n")
-
-	obj5Start := b.Len()
-	b.WriteString("5 0 obj\n<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\nstream\n\xff\xff\xff\nendstream\nendobj\n")
-
-	xrefStart := b.Len()
-	b.WriteString("xref\n")
-	b.WriteString("0 6\n")
-	b.WriteString(fmt.Sprintf("%010d 65535 f \n", 0))
-	b.WriteString(fmt.Sprintf("%010d 00000 n \n", obj1Start))
-	b.WriteString(fmt.Sprintf("%010d 00000 n \n", obj2Start))
-	b.WriteString(fmt.Sprintf("%010d 00000 n \n", obj3Start))
-	b.WriteString(fmt.Sprintf("%010d 00000 n \n", obj4Start))
-	b.WriteString(fmt.Sprintf("%010d 00000 n \n", obj5Start))
-
-	b.WriteString("trailer\n")
-	b.WriteString("<< /Size 6 /Root 1 0 R /Info 4 0 R >>\n")
-	b.WriteString("startxref\n")
-	b.WriteString(fmt.Sprintf("%d\n", xrefStart))
-	b.WriteString("%%EOF\n")
-
-	must(os.WriteFile(filepath.Join(dir, "test.pdf"), []byte(b.String()), 0o644))
 }
 
 func generateAZW3(dir string) {

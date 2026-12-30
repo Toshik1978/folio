@@ -224,6 +224,11 @@ type ingestSuite struct {
 // format-name guard rejects.
 const ebookImportPath = "github.com/Toshik1978/folio/internal/ebook"
 
+// ebookLibraryPath is the library behind package ebook. Importing it directly
+// would bypass the adapter, so the guard rejects that too; its calibre package
+// names no format and is allowed.
+const ebookLibraryPath = "github.com/Toshik1978/ebook"
+
 // formatLabels returns every registered format label and extension, lower-cased,
 // with and without the leading dot (epub, .epub, fb2, .fb2.zip, fb2.zip, ...).
 func formatLabels() []string {
@@ -248,12 +253,18 @@ func formatLabels() []string {
 // formatNameViolations reports every place in file that names a book format:
 // a string literal equal to a label or containing its dotted form, or a selector
 // into package ebook whose name is a format constant (Format*) or embeds a
-// format label (NewEPUB, FB2Parser, ParseFB2Description, ...). Identifiers of
-// the file itself and comments are not checked.
+// format label (NewEPUB, FB2Parser, ParseFB2Description, ...). A direct import of
+// the library behind package ebook is reported as well. Identifiers of the file
+// itself and comments are not checked.
 func formatNameViolations(fset *token.FileSet, file *ast.File, labels []string) []string {
 	ebookName := ebookImportName(file)
 
 	var out []string
+	for _, imp := range file.Imports {
+		if path, _ := strconv.Unquote(imp.Path.Value); path == ebookLibraryPath {
+			out = append(out, fset.Position(imp.Pos()).String()+": direct import of "+path)
+		}
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.BasicLit:
@@ -368,7 +379,12 @@ func (s *ingestSuite) TestNoFormatNames() {
 func (s *ingestSuite) TestNoFormatNamesSelfTest() {
 	const src = `package x
 
-import "github.com/Toshik1978/folio/internal/ebook"
+import (
+	lib "github.com/Toshik1978/ebook"
+	"github.com/Toshik1978/ebook/calibre"
+
+	"github.com/Toshik1978/folio/internal/ebook"
+)
 
 // a comment naming epub and .pdf is not checked
 var fb2GenreMap = map[string]string{}
@@ -388,6 +404,8 @@ func f(format, name string) bool {
 	s.Require().NoError(err)
 
 	got := strings.Join(formatNameViolations(fset, file, formatLabels()), "\n")
+	s.Contains(got, "direct import of github.com/Toshik1978/ebook")
+	s.NotContains(got, "ebook/calibre")
 	s.Contains(got, "ebook.FormatPDF")
 	s.Contains(got, `".azw3"`)
 	s.Contains(got, `"pdf"`)
@@ -395,7 +413,7 @@ func f(format, name string) bool {
 	s.NotContains(got, "calibrePublishersQuery")
 	s.NotContains(got, "mobi-asin")
 	s.NotContains(got, "epub")
-	s.Len(strings.Split(got, "\n"), 3)
+	s.Len(strings.Split(got, "\n"), 4)
 }
 
 type helpersSuite struct {

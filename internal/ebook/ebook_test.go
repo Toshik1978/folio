@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,32 +19,6 @@ func TestEbook(t *testing.T) {
 	suite.Run(t, new(dispatchSuite))
 	suite.Run(t, new(errorsSuite))
 	suite.Run(t, new(ebookSuite))
-}
-
-// baseSuite resolves fixture paths under testdata/.
-type baseSuite struct {
-	suite.Suite
-
-	log *slog.Logger
-	d   *Dispatcher
-}
-
-func (s *baseSuite) SetupTest() {
-	s.log = slog.New(slog.DiscardHandler)
-	s.d = NewStandardDispatcher()
-}
-
-func (s *baseSuite) fixture(name string) string {
-	return filepath.Join("testdata", name)
-}
-
-// open opens path as a Source, closed at test cleanup.
-func (s *baseSuite) open(path string) Source {
-	src, c, err := OpenFile(path)
-	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = c.Close() })
-
-	return src
 }
 
 // ebookSuite holds package-wide guards over the ebook public surface.
