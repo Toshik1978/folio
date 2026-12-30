@@ -3,6 +3,7 @@ module github.com/Toshik1978/folio
 go 1.27
 
 require (
+	github.com/Toshik1978/ebook v0.1.0
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-chi/chi/v5 v5.5.0
@@ -12,7 +13,6 @@ require (
 	github.com/mattn/go-isatty v0.0.24
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/modelcontextprotocol/go-sdk v1.9.0
-	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/pressly/goose/v3 v3.30.1
 	github.com/samber/lo v1.53.0
 	github.com/stephenafamo/bob v0.51.0
@@ -21,8 +21,8 @@ require (
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0
 	golang.org/x/sync v0.25.0
-	golang.org/x/text v0.44.0
-	modernc.org/sqlite v1.63.0
+	golang.org/x/text v0.45.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -38,6 +38,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
+	github.com/pdfcpu/pdfcpu v0.16.4 // indirect
 	github.com/qdm12/reprint v0.0.0-20200326205758-722754a53494 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect

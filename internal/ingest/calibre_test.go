@@ -5,12 +5,27 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"time"
+
+	"github.com/Toshik1978/ebook/calibre"
 
 	"github.com/Toshik1978/folio/internal/db/dbq"
 )
 
 type calibreSuite struct {
 	baseSuite
+}
+
+// countingCovers counts the covers saved to the store it wraps.
+type countingCovers struct {
+	CoverStore
+
+	saves int
+}
+
+func (c *countingCovers) Save(bookID int64, data []byte) error {
+	c.saves++
+	return c.CoverStore.Save(bookID, data) //nolint:wrapcheck // a test double passes the error through
 }
 
 func (s *calibreSuite) buildCalibreDB(libDir string) {
@@ -20,8 +35,8 @@ func (s *calibreSuite) buildCalibreDB(libDir string) {
 	defer func() { _ = cdb.Close() }()
 
 	schema := []string{
-		`CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, path TEXT, series_index REAL DEFAULT 1.0, has_cover INTEGER DEFAULT 0, pubdate TEXT, timestamp TEXT)`,
-		`CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT)`,
+		`CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, sort TEXT, author_sort TEXT, uuid TEXT, path TEXT, series_index REAL DEFAULT 1.0, has_cover BOOL DEFAULT 0, pubdate TIMESTAMP, timestamp TIMESTAMP, last_modified TIMESTAMP)`,
+		`CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT, sort TEXT)`,
 		`CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER, author INTEGER)`,
 		`CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT)`,
 		`CREATE TABLE books_series_link (id INTEGER PRIMARY KEY, book INTEGER, series INTEGER)`,
@@ -36,7 +51,7 @@ func (s *calibreSuite) buildCalibreDB(libDir string) {
 		`CREATE TABLE books_languages_link (id INTEGER PRIMARY KEY, book INTEGER, lang_code INTEGER, item_order INTEGER DEFAULT 0)`,
 		`CREATE TABLE ratings (id INTEGER PRIMARY KEY, rating INTEGER)`,
 		`CREATE TABLE books_ratings_link (id INTEGER PRIMARY KEY, book INTEGER, rating INTEGER)`,
-		`CREATE TABLE custom_columns (id INTEGER PRIMARY KEY, label TEXT, name TEXT, datatype TEXT)`,
+		`CREATE TABLE custom_columns (id INTEGER PRIMARY KEY, label TEXT, name TEXT, datatype TEXT, is_multiple BOOL DEFAULT 0, normalized BOOL DEFAULT 0, mark_for_delete BOOL DEFAULT 0)`,
 		`CREATE TABLE custom_column_1 (id INTEGER PRIMARY KEY, book INTEGER, value INTEGER)`,
 	}
 	for _, q := range schema {
@@ -76,39 +91,67 @@ func (s *calibreSuite) buildCalibreDB(libDir string) {
 	s.Require().NoError(os.WriteFile(filepath.Join(coverDir, "cover.jpg"), s.coverFixture(), 0o600))
 }
 
-// openFixtureDB builds a fixture metadata.db and returns an open read connection.
-func (s *calibreSuite) openFixtureDB() *sql.DB {
+// TestCalibreRecord covers what folio makes of a listed book beyond copying it.
+func (s *calibreSuite) TestCalibreRecord() {
+	east := time.FixedZone("", 3*60*60)
+	rec := calibreRecord(7, &calibre.Book{
+		ID:          42,
+		Authors:     []calibre.Author{{Name: "B", Sort: "x"}, {Name: "A"}},
+		Languages:   []string{"eng", "rus"},
+		Series:      "S",
+		SeriesIndex: 0,
+		Published:   time.Date(2010, 1, 1, 1, 0, 0, 0, east),
+		Added:       time.Date(2014, 6, 28, 22, 2, 3, 123456000, time.UTC),
+		Rating:      9,
+		Pages:       999,
+		CustomColumns: []calibre.CustomColumn{
+			{Label: "other", Values: []string{"5"}}, {Label: "pages", Values: []string{"350"}},
+		},
+	})
+	s.Equal("calibre:42", rec.LibraryKey)
+	s.False(rec.DeriveIdentity, "the Calibre id is authoritative")
+	s.Equal([]string{"B", "A"}, rec.Authors, "authors keep their order")
+	s.Equal("en", rec.Language, "the first language, normalized")
+	s.True(rec.SeriesNumber.Valid, "position 0 of a series is a position")
+	s.Equal(2010, rec.Year, "the year as stored, not as of UTC")
+	s.Equal(int64(1403992923), rec.AddedAt)
+	s.Equal(sql.NullInt64{Int64: 4, Valid: true}, rec.Rating)
+	s.Equal(350, rec.Pages, "the custom column, not Calibre's own count")
+
+	empty := calibreRecord(7, &calibre.Book{ID: 1, Rating: 1, Pages: 999})
+	s.False(empty.Rating.Valid, "a half star is unrated, not a valid 0")
+	s.False(empty.SeriesNumber.Valid)
+	s.Zero(empty.Year)
+	s.Zero(empty.AddedAt)
+	s.Zero(empty.Pages)
+}
+
+func (s *calibreSuite) TestCalibrePagesIgnoresUnusableValues() {
+	for _, v := range []string{"", "-3", "0", "many"} {
+		s.Zero(calibrePages([]calibre.CustomColumn{{Label: "pages", Values: []string{v}}}), v)
+	}
+}
+
+// TestCoverAttachedToFirstFormatOnly guards that a book of several formats
+// reads its cover once and stores one file per format.
+func (s *calibreSuite) TestCoverAttachedToFirstFormatOnly() {
 	libDir := s.T().TempDir()
 	s.buildCalibreDB(libDir)
 	cdb, err := sql.Open("sqlite", filepath.Join(libDir, "metadata.db"))
 	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = cdb.Close() })
-
-	return cdb
-}
-
-// TestOpenCalibreDBIsReadOnly guards the read-only sources rule: the connection
-// must refuse writes, and must do so for a library folder whose name holds
-// characters that are special in a URI.
-func (s *calibreSuite) TestOpenCalibreDBIsReadOnly() {
-	ctx := context.Background()
-	libDir := filepath.Join(s.T().TempDir(), "Книги a?b#c%41 d")
-	s.Require().NoError(os.Mkdir(libDir, 0o755))
-	// Built elsewhere and moved in: the fixture's plain DSN cannot hold a '?'.
-	buildDir := s.T().TempDir()
-	s.buildCalibreDB(buildDir)
-	s.Require().NoError(os.Rename(filepath.Join(buildDir, "metadata.db"), filepath.Join(libDir, "metadata.db")))
-
-	cdb, err := openCalibreDB(libDir)
+	_, err = cdb.ExecContext(context.Background(),
+		`INSERT INTO data (book, format, uncompressed_size, name) VALUES (1, 'PDF', 9, 'War and Peace - Leo Tolstoy')`)
 	s.Require().NoError(err)
-	defer func() { _ = cdb.Close() }()
+	s.Require().NoError(cdb.Close())
 
-	n, err := calibreBookCount(ctx, cdb)
+	covers := &countingCovers{CoverStore: s.store}
+	src := s.insertLibrary("calibre", libDir)
+	parser := CalibreParser{log: s.log, reader: newTestDispatcher()}
+	res, err := parser.Sync(context.Background(), src, s.db, covers, nopReporter{})
 	s.Require().NoError(err)
-	s.Equal(2, n, "the library is readable while folio's own database is open")
-
-	_, err = cdb.ExecContext(ctx, `UPDATE books SET title = 'changed'`)
-	s.Require().ErrorContains(err, "readonly")
+	s.Equal(3, res.Added)
+	s.Equal(1, covers.saves)
+	s.Len(s.booksByLibrary(src.ID), 2, "both formats belong to one book")
 }
 
 // TestSyncDoesNotCreateMissingDB guards that syncing a folder without a
@@ -124,41 +167,6 @@ func (s *calibreSuite) TestSyncDoesNotCreateMissingDB() {
 	entries, err := os.ReadDir(libDir)
 	s.Require().NoError(err)
 	s.Empty(entries, "sync must not write to the library folder")
-}
-
-func (s *calibreSuite) TestLoadCalibreRatings() {
-	got, err := loadCalibreRatings(context.Background(), s.openFixtureDB())
-	s.Require().NoError(err)
-	s.Equal(4, got[1], "calibre 8 → 4 stars")
-	_, ok := got[2]
-	s.False(ok, "a half-star rating (raw 1 = 0.5★) is omitted, not stored as a valid 0")
-}
-
-func (s *calibreSuite) TestLoadCalibrePages() {
-	got, err := loadCalibrePages(context.Background(), s.openFixtureDB())
-	s.Require().NoError(err)
-	s.Equal(350, got[1])
-}
-
-func (s *calibreSuite) TestLoadCalibrePagesAbsent() {
-	cdb, err := sql.Open("sqlite", filepath.Join(s.T().TempDir(), "empty.db"))
-	s.Require().NoError(err)
-	s.T().Cleanup(func() { _ = cdb.Close() })
-	_, err = cdb.ExecContext(context.Background(), `CREATE TABLE custom_columns (id INTEGER PRIMARY KEY, label TEXT)`)
-	s.Require().NoError(err)
-
-	got, err := loadCalibrePages(context.Background(), cdb)
-	s.Require().NoError(err)
-	s.Empty(got, "no 'pages' custom column → empty map")
-}
-
-func (s *calibreSuite) TestParseCalibreTimestamp() {
-	t, err := parseCalibreTimestamp("2014-06-28 22:02:03.123456+00:00")
-	s.Require().NoError(err)
-	s.Equal(int64(1403992923), t.Unix())
-
-	_, err = parseCalibreTimestamp("")
-	s.Error(err)
 }
 
 func (s *calibreSuite) TestResyncKeepsBookIDs() {

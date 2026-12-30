@@ -2,24 +2,23 @@ package ebook
 
 import (
 	"errors"
-	"fmt"
+
+	"github.com/Toshik1978/ebook"
 )
 
+// The kinds of read errors; match them with errors.Is.
 var (
 	// ErrSourceIO marks a failure to read the book's bytes. It is retryable
 	// and never classifies a book as broken.
-	ErrSourceIO = errors.New("ebook: source read failed")
+	ErrSourceIO = ebook.ErrSourceIO
 	// ErrTooLarge marks an entry that exceeds the size cap (broken: too_large).
-	ErrTooLarge = errors.New("ebook: entry exceeds size cap")
+	ErrTooLarge = ebook.ErrTooLarge
 	// ErrMalformed marks content a reader could not parse (broken: corrupt).
-	ErrMalformed = errors.New("ebook: malformed content")
+	ErrMalformed = ebook.ErrMalformed
 )
 
 // PanicError carries a value recovered from a panicking parser (broken: crashed).
-type PanicError struct{ Value any }
-
-// Error implements the error interface.
-func (e *PanicError) Error() string { return fmt.Sprintf("ebook: parser panic: %v", e.Value) }
+type PanicError = ebook.PanicError
 
 // Reason is why a book is recorded as broken.
 type Reason string

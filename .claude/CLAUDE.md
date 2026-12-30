@@ -89,6 +89,11 @@ These rules apply to every task. Non-negotiable.
      (`internal/mcpserver`). The standard library has no MCP implementation, and
      hand-rolling one would mean owning protocol spec compliance across revisions.
      Approved 2026-11-02.
+   * `github.com/Toshik1978/ebook` (v0.1.0) — the maintainer's own library,
+     extracted from folio, that reads book metadata and covers
+     (EPUB/FB2/MOBI/AZW3/PDF) and lists Calibre libraries. The standard library
+     has no ebook readers. `internal/ebook` is the adapter over it; fix parsing
+     bugs in the library. Approved 2026-12-29.
 
 3. **Testing with testify suites**: All Go tests use `github.com/stretchr/testify`, organised as suites. Three non-negotiable rules:
    1. **One entry point per package** — exactly one top-level `func Test<Package>(t *testing.T)`. No other top-level `Test*` function may exist in the package.
@@ -170,4 +175,4 @@ To keep context windows small and focus edits, load only the specific documentat
 | **Docker configurations, Taskfile, or CI/CD pipelines** | [docs/BUILD-AND-DEPLOY.md](../docs/BUILD-AND-DEPLOY.md) | Dockerfiles, multi-stage pipelines, caching rules. |
 | **Backend architecture, Go packages, and embed details** | [docs/BACKEND.md](../docs/BACKEND.md) | Embedded FS mappings, router setup, `internal/` layout, dependency rules, composition. |
 | **Live sync status & SSE progress events** | [docs/SYNC-EVENTS.md](../docs/SYNC-EVENTS.md) | Event broker, SSE handler (`/api/sync/events`), frontend `EventSource`. |
-| **Ebook parsing (per-format metadata/covers)** | [docs/EBOOK-PARSING.md](../docs/EBOOK-PARSING.md) | `ebook.Source` + `Dispatcher` reading, per-format metadata/cover parsers, annotation pipeline. |
+| **Ebook reading (metadata/covers)** | [docs/EBOOK-PARSING.md](../docs/EBOOK-PARSING.md) | `internal/ebook` adapter over the ebook library, ranks and error reasons, annotation pipeline. |

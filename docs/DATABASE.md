@@ -372,14 +372,13 @@ effectively resumable.
 
 | Source | Detection | Diff Strategy |
 | :--- | :--- | :--- |
-| **Calibre Library** | Checkpoint = `mtime:size` of `metadata.db` | Read-only connection to Calibre SQLite; reconcile by Calibre book id |
+| **Calibre Library** | Checkpoint = `mtime:size` of `metadata.db` | `calibre.List` of the ebook library reads the whole library read-only in one transaction, or fails; reconcile by Calibre book id |
 | **INPX Inventories** | Checkpoint = `mtime:size` of `.inpx` bundle | Parse index → reconcile by `groupKey`; no pre-emptive unzip |
 | **Arbitrary Directory** | `fsnotify` + cron/ticker | Fast comparison (path + size + mtime, stored on `book_files`); parse metadata only for new/changed files |
 
-Beyond the core fields, **Calibre** ingestion also reads ratings
-(`books_ratings_link` → `ratings`, mapped from Calibre's 0–10 scale to 1–5
-stars), the per-book page count from the dynamic `pages` custom column
-(`custom_columns` → `custom_column_<id>`), and `books.timestamp` (→ `added_at`).
+Beyond the core fields, **Calibre** ingestion also reads ratings (mapped from
+Calibre's 0–10 scale to 1–5 stars), the per-book page count from the custom
+column labelled `pages` (not Calibre's own count), and `books.timestamp` (→ `added_at`).
 **INPX** reads its per-line date field (→ `added_at`). When a source supplies an
 add-date it is preferred over the sync-run time, preserving the library's
 original chronology; `added_at` is written on insert only.
@@ -411,7 +410,7 @@ custom columns (too personal-library-specific), and `books.sort` /
 `books.author_sort` / `books.uuid` (Folio derives its own ordering via `db.Fold`
 and its own identity via `library_key`, so Calibre's sort keys and UUID are
 redundant). Multi-language books take only their **first** language
-(`books_languages_link` `LIMIT 1`); a different language is otherwise treated as a
+(in Calibre's order); a different language is otherwise treated as a
 different book (see [Stable identity](#stable-identity-library_key)).
 
 ---
@@ -517,8 +516,8 @@ edition and force a metadata refresh; `planMerge` stages the new hash and
 
 #### Format priority
 
-The importer's injected rank (`ebook.Dispatcher.Rank`, from each parser's
-`Traits().Rank`) orders formats by metadata/cover reliability — the same ranking
+The importer's injected rank (`ebook.Dispatcher.Rank`, from its
+`formatTraits` table) orders formats by metadata/cover reliability — the same ranking
 drives cover selection (`saveCoverIfBetter`):
 
 ```

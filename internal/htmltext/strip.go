@@ -1,15 +1,7 @@
-// Package htmltext converts the HTML/XML fragments that ebook formats store in
-// annotations into the two plain-text forms the rest of the app needs:
-//
-//   - StripMarkup reduces a fragment to plain text for FTS indexing (consumed by
-//     ingest at sync time and by api on lazy backfill — keeping both on one
-//     implementation so a given annotation yields identical books_fts tokens
-//     regardless of which path indexed it).
-//   - NewDisplayDecoder returns an xml.Decoder for parsers that keep the decoded
-//     text for display/storage (consumed by ebook's FB2 parser).
-//
-// Both share one base entity table; they differ only in how the single curly
-// quotes are resolved (see ftsEntities / displayEntities).
+// Package htmltext reduces the HTML/XML fragments that book descriptions are
+// stored as to plain text. StripMarkup feeds the FTS index (at sync time and on
+// the lazy backfill — one implementation, so a given annotation yields identical
+// books_fts tokens whichever path indexed it) and the MCP tools.
 package htmltext
 
 import (
@@ -17,51 +9,22 @@ import (
 	"errors"
 	"html"
 	"io"
-	"maps"
 	"regexp"
 	"strings"
 )
 
-// baseEntities maps the named HTML entities (beyond the five XML built-ins) that
+// ftsEntities maps the named HTML entities (beyond the five XML built-ins) that
 // the standard-library XML decoder cannot resolve on its own. The single curly
-// quotes (lsquo/rsquo) are intentionally absent here: each variant below sets
-// them, because that is the sole point where the FTS and display tables differ.
-var baseEntities = map[string]string{ //nolint:gochecknoglobals // read-only lookup table
+// quotes become the ASCII apostrophe, so that search matches regardless of the
+// quote style used in the source.
+var ftsEntities = map[string]string{ //nolint:gochecknoglobals // read-only lookup table
 	"nbsp": " ", "ndash": "–", "mdash": "—",
+	"lsquo": "'", "rsquo": "'",
 	"ldquo": "“", "rdquo": "”",
 	"copy": "©", "reg": "®", "trade": "™",
 	"hellip": "…", "bull": "•", "middot": "·",
 	"laquo": "«", "raquo": "»",
 	"euro": "€", "pound": "£", "yen": "¥", "cent": "¢",
-}
-
-// displayEntities resolves entities for text kept for display/storage, preserving
-// the typographic single quotes ' '. Exposed through NewDisplayDecoder.
-var displayEntities = withSingleQuotes("‘", "’") //nolint:gochecknoglobals // read-only lookup table
-
-// ftsEntities normalizes the single curly quotes to the ASCII apostrophe so that
-// search matches regardless of the quote style used in the source.
-var ftsEntities = withSingleQuotes("'", "'") //nolint:gochecknoglobals // read-only lookup table
-
-// withSingleQuotes returns a copy of baseEntities with lsquo/rsquo set.
-func withSingleQuotes(lsquo, rsquo string) map[string]string {
-	m := make(map[string]string, len(baseEntities)+2)
-	maps.Copy(m, baseEntities)
-	m["lsquo"] = lsquo
-	m["rsquo"] = rsquo
-
-	return m
-}
-
-// NewDisplayDecoder returns an xml.Decoder whose entity table resolves named
-// HTML entities for display/storage, preserving the typographic single quotes
-// ‘ ’. Each decoder receives its own copy of the table, so the package's entity
-// map never escapes by reference.
-func NewDisplayDecoder(r io.Reader) *xml.Decoder {
-	dec := xml.NewDecoder(r)
-	dec.Entity = maps.Clone(displayEntities)
-
-	return dec
 }
 
 // StripMarkup reduces an HTML/XML annotation to plain text for FTS indexing.

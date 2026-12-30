@@ -11,8 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/text/encoding/charmap"
 )
 
 func main() {
@@ -24,18 +22,12 @@ func main() {
 	generateEPUB(dir)
 	generateFB2(dir)
 	generateFB2Zip(dir)
-	generateFB2Win1251(dir)
-	generateFB2NoCover(dir)
 	generateMOBI(dir)
-	generateMOBICP1252(dir)
 	generateAZW3(dir)
 	generatePDF(dir)
-	generateCorruptFB2(dir)
-	generateTruncatedEPUB(dir)
 	generateBadCoverFB2(dir)
 	generateOddCoverFB2(dir)
 	generateBadCoverEPUB(dir)
-	generateEntriesZip(dir)
 	fmt.Println("all fixtures generated")
 }
 
@@ -149,67 +141,6 @@ func generateMOBI(dir string) {
 	must(os.WriteFile(filepath.Join(dir, "test.mobi"), buf, 0o644))
 }
 
-func generateMOBICP1252(dir string) {
-	enc := charmap.Windows1252.NewEncoder()
-	cp1252 := func(s string) []byte {
-		b, err := enc.Bytes([]byte(s))
-		must(err)
-		return b
-	}
-
-	rec0 := buildMOBIRecord0CP1252(
-		cp1252("Résumé"),
-		cp1252("François Müller"),
-		cp1252("Découverte café."),
-	)
-
-	numRecords := 1
-	recTableSize := numRecords * 8
-	rec0Offset := 78 + recTableSize
-
-	header := make([]byte, 78)
-	copy(header[0:32], padTo("CP1252 MOBI", 32))
-	binary.BigEndian.PutUint16(header[76:78], uint16(numRecords))
-
-	recTable := make([]byte, recTableSize)
-	binary.BigEndian.PutUint32(recTable[0:4], uint32(rec0Offset))
-
-	var buf []byte
-	buf = append(buf, header...)
-	buf = append(buf, recTable...)
-	buf = append(buf, rec0...)
-
-	must(os.WriteFile(filepath.Join(dir, "test_cp1252.mobi"), buf, 0o644))
-}
-
-func buildMOBIRecord0CP1252(title, author, desc []byte) []byte {
-	exthRecords := []exthRec{
-		{typ: 100, data: author},
-		{typ: 103, data: desc},
-	}
-
-	exthBody := buildEXTH(exthRecords)
-
-	mobiHeaderLen := 116
-	rec0 := make([]byte, 16+mobiHeaderLen)
-
-	copy(rec0[16:20], "MOBI")
-	binary.BigEndian.PutUint32(rec0[20:24], uint32(mobiHeaderLen))
-	binary.BigEndian.PutUint32(rec0[28:32], 1252)
-	binary.BigEndian.PutUint32(rec0[108:112], 0xFFFFFFFF) // no images
-	binary.BigEndian.PutUint32(rec0[128:132], 0x40)
-
-	titleOffset := len(rec0) + len(exthBody)
-
-	binary.BigEndian.PutUint32(rec0[84:88], uint32(titleOffset))
-	binary.BigEndian.PutUint32(rec0[88:92], uint32(len(title)))
-
-	rec0 = append(rec0, exthBody...)
-	rec0 = append(rec0, title...)
-
-	return rec0
-}
-
 func buildMOBIRecord0(title, author, desc string, encoding uint32, firstImageIndex, coverOffset uint32) []byte {
 	titleBytes := []byte(title)
 
@@ -311,44 +242,6 @@ func generatePDF(dir string) {
 	must(os.WriteFile(filepath.Join(dir, "test.pdf"), []byte(b.String()), 0o644))
 }
 
-func generateFB2Win1251(dir string) {
-	// UTF-8 source; we'll encode the whole thing to Windows-1251
-	utfXML := `<?xml version="1.0" encoding="windows-1251"?>
-<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
-  <description>
-    <title-info>
-      <book-title>Проверка</book-title>
-      <author>
-        <first-name>Иван</first-name>
-        <last-name>Тестов</last-name>
-      </author>
-      <lang>ru</lang>
-    </title-info>
-  </description>
-</FictionBook>`
-
-	encoded, err := charmap.Windows1251.NewEncoder().Bytes([]byte(utfXML))
-	must(err)
-	must(os.WriteFile(filepath.Join(dir, "test_win1251.fb2"), encoded, 0o644))
-}
-
-func generateFB2NoCover(dir string) {
-	xml := `<?xml version="1.0" encoding="UTF-8"?>
-<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
-  <description>
-    <title-info>
-      <book-title>No Cover Book</book-title>
-      <author>
-        <nickname>TestNick</nickname>
-      </author>
-      <lang>en</lang>
-    </title-info>
-  </description>
-</FictionBook>`
-
-	must(os.WriteFile(filepath.Join(dir, "test_nocover.fb2"), []byte(xml), 0o644))
-}
-
 func generateAZW3(dir string) {
 	// A KF8 file with two image resources: a decoy (the first image record) and
 	// the real cover right after it. firstImageIndex points at the decoy and
@@ -404,31 +297,6 @@ func fb2WithCover(title, coverPayload string) string {
   </description>
   <binary id="cover.jpg" content-type="image/jpeg">` + coverPayload + `</binary>
 </FictionBook>`
-}
-
-// generateCorruptFB2 writes an FB2 whose XML is cut off inside <description>.
-func generateCorruptFB2(dir string) {
-	xml := `<?xml version="1.0" encoding="UTF-8"?>
-<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
-  <description>
-    <title-info>
-      <book-title>Corrupt FB2 Book</book-title>
-      <author>
-        <first-name>Ivan</first-name>
-        <last-na`
-
-	must(os.WriteFile(filepath.Join(dir, "corrupt.fb2"), []byte(xml), 0o644))
-}
-
-// generateTruncatedEPUB writes an EPUB whose zip is cut before the central directory.
-func generateTruncatedEPUB(dir string) {
-	data := epubBytes(fakePNG())
-	i := bytes.Index(data, []byte("PK\x01\x02"))
-	if i < 0 {
-		must(fmt.Errorf("central directory not found"))
-	}
-
-	must(os.WriteFile(filepath.Join(dir, "truncated.epub"), data[:i], 0o644))
 }
 
 // generateBadCoverFB2 writes an FB2 with a valid description and a cover
@@ -519,57 +387,6 @@ func epubBytes(cover string) []byte {
 	must(zw.Close())
 
 	return buf.Bytes()
-}
-
-// generateEntriesZip writes an archive holding one book per format, used to
-// exercise reading single entries out of an archive. big.fb2 starts with an
-// annotation and carries a >1 MiB <binary>, so reaching the binary requires
-// inflating far beyond 64 KiB.
-func generateEntriesZip(dir string) {
-	raw := make([]byte, 1100*1024)
-	x := uint32(24680)
-	for i := range raw {
-		x = x*1664525 + 1013904223
-		raw[i] = byte(x >> 24)
-	}
-	bigFB2 := `<?xml version="1.0" encoding="UTF-8"?>
-<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
-  <description>
-    <title-info>
-      <book-title>Big FB2 Book</book-title>
-      <author>
-        <first-name>Ivan</first-name>
-        <last-name>Testov</last-name>
-      </author>
-      <annotation><p>Leading annotation of a big book.</p></annotation>
-      <lang>en</lang>
-    </title-info>
-  </description>
-  <body><section><p>Text.</p></section></body>
-  <binary id="cover.jpg" content-type="image/jpeg">` + base64.StdEncoding.EncodeToString(raw) + `</binary>
-</FictionBook>`
-
-	epub := epubBytes(fakePNG())
-
-	mobiRec0 := buildMOBIRecord0("Entry MOBI Book", "Alex Writer", "An entry MOBI description.", 65001, 0xFFFFFFFF, 0)
-	mobiHeader := make([]byte, 78)
-	copy(mobiHeader[0:32], padTo("Entry MOBI", 32))
-	binary.BigEndian.PutUint16(mobiHeader[76:78], 1)
-	mobiTable := make([]byte, 8)
-	binary.BigEndian.PutUint32(mobiTable[0:4], uint32(78+len(mobiTable)))
-	mobi := append(append(mobiHeader, mobiTable...), mobiRec0...)
-
-	pdf := "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
-
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	writeZipEntry(zw, "big.fb2", bigFB2)
-	writeZipEntry(zw, "book.epub", string(epub))
-	writeZipEntry(zw, "book.mobi", string(mobi))
-	writeZipEntry(zw, "book.pdf", pdf)
-	must(zw.Close())
-
-	must(os.WriteFile(filepath.Join(dir, "entries.zip"), buf.Bytes(), 0o644))
 }
 
 func fakePNG() string {

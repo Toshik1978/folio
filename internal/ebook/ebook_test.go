@@ -1,19 +1,15 @@
 package ebook
 
 import (
-	"context"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"log/slog"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 	"unicode"
 
 	"github.com/stretchr/testify/suite"
@@ -21,14 +17,8 @@ import (
 
 // TestEbook is the package's single entry point; every suite is registered here.
 func TestEbook(t *testing.T) {
-	suite.Run(t, new(epubSuite))
-	suite.Run(t, new(fb2Suite))
-	suite.Run(t, new(mobiSuite))
-	suite.Run(t, new(pdfSuite))
 	suite.Run(t, new(dispatchSuite))
-	suite.Run(t, new(metadataSuite))
 	suite.Run(t, new(errorsSuite))
-	suite.Run(t, new(sourceSuite))
 	suite.Run(t, new(ebookSuite))
 }
 
@@ -56,66 +46,6 @@ func (s *baseSuite) open(path string) Source {
 	s.T().Cleanup(func() { _ = c.Close() })
 
 	return src
-}
-
-// readMetadata reads path's metadata through the standard dispatcher.
-func (s *baseSuite) readMetadata(path string) Metadata {
-	m, err := s.d.Metadata(context.Background(), s.log, s.open(path))
-	s.Require().NoError(err)
-
-	return m
-}
-
-// readCover reads path's cover through the standard dispatcher.
-func (s *baseSuite) readCover(path string) []byte {
-	c, err := s.d.Cover(context.Background(), s.log, s.open(path))
-	s.Require().NoError(err)
-
-	return c
-}
-
-// peakHeapBytes runs fn while sampling the live heap and returns the peak heap
-// growth observed. Peak live heap — not cumulative allocation — is what the OOM
-// killer measures, so this is the metric that reflects the container crash:
-// loading a file whole keeps one large buffer live for the entire read, whereas
-// streaming never does. The signal we assert on (tens of MB live vs. a few KB)
-// dwarfs sampling jitter.
-func (s *baseSuite) peakHeapBytes(fn func()) uint64 {
-	runtime.GC() //revive:disable:call-to-gc // settle the heap for a clean peak-growth baseline
-	var base runtime.MemStats
-	runtime.ReadMemStats(&base)
-
-	var peak atomic.Uint64
-	done := make(chan struct{})
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		var ms runtime.MemStats
-		for {
-			runtime.ReadMemStats(&ms)
-			for {
-				cur := peak.Load()
-				if ms.HeapAlloc <= cur || peak.CompareAndSwap(cur, ms.HeapAlloc) {
-					break
-				}
-			}
-			select {
-			case <-done:
-				return
-			case <-time.After(100 * time.Microsecond):
-			}
-		}
-	}()
-
-	fn()
-	close(done)
-	<-stopped
-
-	if p := peak.Load(); p > base.HeapAlloc {
-		return p - base.HeapAlloc
-	}
-
-	return 0
 }
 
 // ebookSuite holds package-wide guards over the ebook public surface.

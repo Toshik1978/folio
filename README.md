@@ -83,7 +83,7 @@ docker run -p 8080:8080 -v /path/to/library:/library:ro -v folio-data:/data foli
 | :--- | :--- |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System overview, core constraints, deployment model, project structure. |
 | [BACKEND.md](docs/BACKEND.md) | Go server: routing, SPA embedding, middleware, health check. |
-| [EBOOK-PARSING.md](docs/EBOOK-PARSING.md) | Per-format metadata & cover extraction (epub/fb2/mobi/pdf), annotation pipeline. |
+| [EBOOK-PARSING.md](docs/EBOOK-PARSING.md) | Metadata & cover reading through the ebook library, annotation pipeline. |
 | [FRONTEND.md](docs/FRONTEND.md) | Vue 3 SPA: Vite, TypeScript, Tailwind v4 + DaisyUI, theming, dev proxy. |
 | [DATABASE.md](docs/DATABASE.md) | SQLite schema, FTS5 search, ingestion sources, sync engine. |
 | [API.md](docs/API.md) | REST API, OPDS catalog, file streaming strategy, read-only MCP endpoint (`/mcp`). |

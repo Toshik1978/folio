@@ -102,11 +102,11 @@ folio/
 │   ├── server/             # Router assembly, middleware, SPA serving
 │   ├── db/                 # SQLite open/migrations, sqlc queries (dbq/), dynamic book filter (Bob)
 │   ├── ingest/             # Source parsers (calibre/inpx/folder) + reconciliation/merge
-│   ├── ebook/              # Format-agnostic ebook reading: `Source` (random-access) + `Dispatcher` (Metadata/Cover by extension); per-format parsers are implementation details
+│   ├── ebook/              # Format-agnostic ebook reading: `Source` (random-access) + `Dispatcher` (Metadata/Cover by extension); an adapter over the `github.com/Toshik1978/ebook` library
 │   ├── googlebooks/        # Minimal stdlib Google Books client (enrichment / Fix Match)
 │   ├── metasearch/         # Federated metadata + cover providers (registry, aggregator, retry); adapters under providers/
 │   ├── libtype/            # Library-type constants (calibre/inpx/folder); dependency-free leaf shared across layers
-│   ├── htmltext/           # HTML annotation → plain text / entity tables
+│   ├── htmltext/           # HTML annotation → plain text
 │   ├── covers/             # Cover store + HTTP serving + embedded placeholder
 │   ├── sync/               # Background sync engine (scheduler, fsnotify watcher, purge teardown)
 │   ├── notify/             # Optional Telegram notifications: log tap, crash/failure grouping, Bot API client
@@ -174,9 +174,9 @@ package is imported as `github.com/Toshik1978/folio/web`.
 | Scheduler | go-co-op/gocron/v2 | 2.23.x | Per-library periodic sync scheduling |
 | File watching | fsnotify | 1.10.x | Kernel-level FS events (folder sources) |
 | HTML sanitizer | microcosm-cc/bluemonday | 1.0.x | Sanitize annotations at the serve boundary |
-| PDF parsing | pdfcpu/pdfcpu | 0.16.x | Pure-Go PDF cover/page extraction |
+| Ebook reading | Toshik1978/ebook | 0.1.x | Metadata and covers of EPUB/FB2/MOBI/AZW3/PDF files, Calibre library listing (PDF via pdfcpu) |
 | Crypto | golang.org/x/crypto | — | OPDS password hashing (bcrypt) |
-| Charset decoding | golang.org/x/text | — | Legacy encodings in ebook parsers (FB2 via `encoding/ianaindex`, MOBI cp1252 via `encoding/charmap`); name folding itself is stdlib `strings.ToUpper` (`db.Fold`) |
+| Text normalization | golang.org/x/text | — | Unicode normalization for folding and similarity (`internal/db`), language tags (`ingest/lang.go`); case folding itself is stdlib `strings.ToUpper` (`db.Fold`) |
 | Image decoding | golang.org/x/image | — | BMP/TIFF/WebP cover decoding for JPEG normalization (`covers/convert.go`) |
 | UUID detection | gofrs/uuid/v5 | 5.5.x | Drop UUID-like junk identifiers during identifier cleaning (`ingest/identifier.go`) |
 | Frontend framework | Vue 3 | 3.5.x | SPA (Composition API, `<script setup>`) |

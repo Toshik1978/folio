@@ -389,10 +389,10 @@ timeout.
 | PDF | `application/pdf` |
 | _anything else_ | `application/octet-stream` (fallback) |
 
-The mapping lives in `ebook.ContentType` (`internal/ebook/dispatch.go`, which
+The mapping lives in `ebook.ContentType` (`internal/ebook/ebook.go`, which
 `bookfile.ContentType` delegates to), keyed on the stored `book_files.file_format` label. A `.fb2.zip` file is stored
 with format `fb2` (the dispatcher normalizes the wrapper — see
-[EBOOK-PARSING.md](./EBOOK-PARSING.md#fb2)), so it serves with the FB2 type.
+[EBOOK-PARSING.md](./EBOOK-PARSING.md#format-notes-that-matter-to-folio)), so it serves with the FB2 type.
 
 ---
 
