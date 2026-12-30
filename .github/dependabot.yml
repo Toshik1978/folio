@@ -161,8 +161,10 @@ updates:
         update-types:
           - version-update:semver-major
       # Pinned to 6.x: nothing here invokes tsc — vue-tsc and typescript-eslint
-      # consume the TypeScript programmatic API, which 7.0 dropped and 7.1 is
-      # expected to restore. Revisit once Volar and typescript-eslint support it.
+      # consume the TypeScript 6 programmatic API. 7.1 has a new API instead of
+      # that one: vue-tsc cannot run on it, its replacement @vue/content-mapper
+      # is alpha, and typescript-eslint still needs 6 installed. Revisit once
+      # Vue language tools 4 is stable.
       - dependency-name: "typescript"
         update-types:
           - version-update:semver-major
